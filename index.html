@@ -151,7 +151,7 @@
                     <p class="text-[10px] text-gray-500">Attach screenshot from a different app page/section to unlock.</p>
                 </div>
                 
-                <!-- বড় Open App বাটন -->
+                <!-- বড় Open App বাটন (আগের স্বাভাবিক window.open লজিক) -->
                 <button type="button" id="btn-modal-install-open" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm py-3.5 rounded-2xl flex items-center justify-center gap-2 transition cursor-pointer shadow-md">
                     <i class="fa-solid fa-arrow-up-right-from-square text-base"></i> Open App / Install from Play Store
                 </button>
@@ -636,14 +636,12 @@
             return "";
         }
 
+        // আগের মতো সহজ ও ফাস্ট লিংক ওপেনিং লজিক
         function openPlayStoreForInstall(appItem) {
             const targetLink = appItem.link ? appItem.link.trim() : 'https://play.google.com';
             const packageName = extractPackageName(targetLink);
             if (packageName) {
-                // ডাউনলোড করা থাকলে সরাসরি অ্যাপ ওপেন করবে, না থাকলে প্লে স্টোরে নিয়ে যাবে
-                const playStoreUrl = `https://play.google.com/store/apps/details?id=${packageName}`;
-                const intentUrl = `intent://launch/#Intent;package=${packageName};scheme=https;S.browser_fallback_url=${encodeURIComponent(playStoreUrl)};end`;
-                window.location.href = intentUrl;
+                window.open(`https://play.google.com/store/apps/details?id=${packageName}`, '_blank');
             } else {
                 window.open(targetLink, '_blank');
             }
@@ -1171,7 +1169,7 @@
             };
         }
 
-        // দুপুর ১২টার টাইম-লক সরিয়ে দেওয়া হয়েছে — এখন লক থাকা অবস্থায় যেকোনো সময় স্ক্রিনশট দেওয়া যাবে
+        // দুপুর ১২টার টাইম-লক সরিয়ে দেওয়া হয়েছে — এখন যেকোনো সময় স্ক্রিনশট দেওয়া যাবে
         window.openDailyScreenshotModal = (appId, appName) => {
             const targetApp = allApps.find(a => a.id === appId);
             selectedAppForScreenshot = { id: appId, name: appName, link: targetApp ? targetApp.link : '' };
