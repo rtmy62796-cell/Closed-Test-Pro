@@ -25,63 +25,33 @@
     <!-- App Container -->
     <div class="w-full max-w-[420px] bg-white min-h-screen shadow-2xl flex flex-col relative pb-20">
         
-        <!-- Google Sign-In & Group Join Screen -->
+        <!-- Fast Direct Name & Gmail Login Screen -->
         <div id="auth-screen" class="fixed inset-0 bg-white z-50 flex flex-col justify-between p-6 overflow-y-auto">
             <div class="my-auto space-y-6 text-center pt-6">
                 <div class="w-20 h-20 bg-blue-600 rounded-3xl mx-auto flex items-center justify-center text-white text-3xl font-extrabold shadow-lg">
                     <i class="fa-solid fa-rocket"></i>
                 </div>
-                <div class="space-y-2">
+                <div class="space-y-1.5">
                     <h2 class="text-2xl font-extrabold text-gray-900">Closed Test Pro</h2>
-                    <p class="text-xs text-gray-500">Sign in with your Google account. First-time login on this device gets 30 Free Coins!</p>
+                    <p class="text-xs text-gray-500">Enter your name and Gmail to start immediately. First-time login gets 30 Free Coins!</p>
                 </div>
 
-                <div class="bg-blue-50 border border-blue-100 p-4 rounded-2xl text-left space-y-3">
-                    <div class="flex items-center gap-2 text-xs font-bold text-blue-900">
-                        <i class="fa-solid fa-users text-blue-600"></i> Mandatory Step: Join Google Group
+                <!-- সরাসরি নাম ও জিমেইল লেখার বক্স -->
+                <div class="bg-blue-50/70 border border-blue-100 p-4 rounded-2xl text-left space-y-3">
+                    <div>
+                        <label class="text-[11px] font-bold text-gray-700 block mb-1">Your Name</label>
+                        <input type="text" id="direct-login-name" placeholder="e.g. Md. Ronju" class="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-3 text-xs text-gray-800 font-medium focus:outline-none focus:border-blue-500">
                     </div>
-                    <p class="text-[11px] text-gray-600">You must join our tester group first to participate in closed testing:</p>
-                    <div class="bg-[#111317] text-gray-100 p-4 rounded-3xl shadow-md space-y-2.5 text-left">
-                        <div class="flex items-center justify-between text-xs text-gray-400">
-                            <span class="font-semibold tracking-wide">google-group</span>
-                            <button type="button" onclick="copyText('auth-group-email', 'Google Group email copied!')" class="text-gray-300 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition cursor-pointer" title="Copy">
-                                <i class="fa-regular fa-copy text-sm"></i>
-                            </button>
-                        </div>
-                        <div class="overflow-x-auto no-scrollbar">
-                            <code id="auth-group-email" class="font-mono text-xs font-bold text-white whitespace-nowrap select-all">mdmsronju@googlegroups.com</code>
-                        </div>
+                    <div>
+                        <label class="text-[11px] font-bold text-gray-700 block mb-1">Your Gmail Address</label>
+                        <input type="email" id="direct-login-email" placeholder="example@gmail.com" class="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-3 text-xs text-gray-800 font-medium focus:outline-none focus:border-blue-500">
                     </div>
-                    <a id="auth-group-link" href="https://groups.google.com/g/mdmsronju" target="_blank" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs py-2.5 px-4 rounded-2xl font-sans font-bold flex items-center justify-center gap-1.5 shadow-xs transition">
-                        <i class="fa-solid fa-user-plus text-[11px]"></i> Join Google Group
-                    </a>
                 </div>
             </div>
 
-            <div class="pt-4 pb-2 bg-white space-y-2.5">
-                <button id="google-signin-btn" onclick="handleGoogleSignIn()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold py-3.5 rounded-2xl shadow-md text-sm flex items-center justify-center gap-2 transition cursor-pointer">
-                    <i class="fa-brands fa-google text-base"></i> <span id="signin-btn-text">Sign in with Google</span>
-                </button>
-                <button type="button" onclick="openQuickEmailModal()" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
-                    <i class="fa-solid fa-envelope text-gray-500"></i> Having trouble? Quick Enter with Gmail
-                </button>
-            </div>
-        </div>
-
-        <!-- Quick Email Fallback Modal (যাতে কেউ কখনো আটকে না থাকে) -->
-        <div id="quick-email-modal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-xs z-50 flex items-center justify-center p-5 hide">
-            <div class="bg-white w-full max-w-sm rounded-3xl p-6 text-left space-y-4 shadow-2xl border border-gray-100">
-                <div class="flex justify-between items-center">
-                    <h3 class="font-extrabold text-gray-900 text-base">Quick Enter</h3>
-                    <button type="button" onclick="document.getElementById('quick-email-modal').classList.add('hide')" class="text-gray-400 hover:text-gray-600 font-bold cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-                <p class="text-[11px] text-gray-500">Enter your name and Gmail address to jump right in immediately:</p>
-                <div class="space-y-2.5">
-                    <input type="text" id="quick-login-name" placeholder="Your Name" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs text-gray-800 focus:outline-none">
-                    <input type="email" id="quick-login-email" placeholder="example@gmail.com" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs text-gray-800 focus:outline-none">
-                </div>
-                <button type="button" onclick="handleQuickEmailLogin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold py-3 rounded-2xl text-xs shadow-md cursor-pointer transition">
-                    Enter App Now ✔
+            <div class="pt-4 pb-2 bg-white">
+                <button id="direct-login-btn" onclick="handleDirectLogin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold py-3.5 rounded-2xl shadow-md text-sm flex items-center justify-center gap-2 transition cursor-pointer">
+                    <i class="fa-solid fa-right-to-bracket"></i> Sign In & Enter App
                 </button>
             </div>
         </div>
@@ -285,6 +255,17 @@
 
             <!-- TAB 1: DAILY TESTING -->
             <div id="tab-tasks" class="space-y-4">
+                <!-- One-Time Google Group Join Banner -->
+                <div class="bg-blue-50 border border-blue-100 p-3 rounded-2xl flex items-center justify-between gap-2">
+                    <div class="text-left min-w-0">
+                        <p class="text-[11px] font-extrabold text-blue-900">1-Time Step: Join Tester Group</p>
+                        <p class="text-[10px] text-blue-600 truncate">Join once to download all apps</p>
+                    </div>
+                    <a id="banner-group-link" href="https://groups.google.com/g/mdmsronju" target="_blank" class="bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-extrabold px-3 py-2 rounded-xl shrink-0 transition">
+                        Join Group
+                    </a>
+                </div>
+
                 <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                     <button class="bg-[#3b82f6] text-white font-bold px-4 py-2 rounded-xl text-xs shrink-0">Daily Testing</button>
                     <button class="bg-[#f0f3f8] text-gray-700 font-bold px-4 py-2 rounded-xl text-xs shrink-0">Task Hub</button>
@@ -581,7 +562,6 @@
     <!-- Firebase Logic & App Scripts -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
         import { getDatabase, ref, set, push, onValue, update, remove, get } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
         const firebaseConfig = {
@@ -596,7 +576,6 @@
         };
 
         const app = initializeApp(firebaseConfig);
-        const auth = getAuth(app);
         const db = getDatabase(app);
 
         let currentUser = JSON.parse(localStorage.getItem('tester_logged_user')) || null;
@@ -734,76 +713,32 @@
             checkFirstLaunchNotice();
         }
 
-        // Redirect ফলব্যাক রিজাল্ট চেক
-        getRedirectResult(auth)
-            .then((result) => {
-                if (result && result.user) {
-                    completeUserLogin(result.user);
-                    window.showToast("Signed in with Google successfully!");
-                }
-            })
-            .catch((error) => {
-                console.error("Redirect Sign-In Error:", error);
-                const btn = document.getElementById('google-signin-btn');
-                const btnText = document.getElementById('signin-btn-text');
-                if (btn) btn.disabled = false;
-                if (btnText) btnText.innerText = "Sign in with Google";
-            });
+        // আগে থেকে লগ-ইন করা থাকলে সরাসরি ভেতরে ঢুকে যাবে
+        if (currentUser && currentUser.id) {
+            authScreenEl.classList.add('hide');
+            initUserData(currentUser.id, currentUser.name, currentUser.email, currentUser.photoURL || "");
+            checkFirstLaunchNotice();
+        }
 
-        // অটো-লগইন চেক
-        onAuthStateChanged(auth, (user) => {
-            if (user) {
-                completeUserLogin(user);
-            } else if (currentUser && currentUser.id) {
-                authScreenEl.classList.add('hide');
-                initUserData(currentUser.id, currentUser.name, currentUser.email, currentUser.photoURL || "");
-                checkFirstLaunchNotice();
+        // দ্রুত নাম ও জিমেইল দিয়ে লগ-ইন (কোনো সাদা স্ক্রিন বা এরর নেই)
+        window.handleDirectLogin = () => {
+            const nameInput = document.getElementById('direct-login-name').value.trim();
+            const emailInput = document.getElementById('direct-login-email').value.trim().toLowerCase();
+
+            if (!nameInput) {
+                window.showToast("Please enter your name!");
+                return;
             }
-        });
-
-        // ১-ক্লিক Google Sign-In (Popup প্রথমে, ব্যর্থ হলে Redirect)
-        window.handleGoogleSignIn = () => {
-            const btn = document.getElementById('google-signin-btn');
-            const btnText = document.getElementById('signin-btn-text');
-            btn.disabled = true;
-            btnText.innerText = "Connecting to Google...";
-
-            const provider = new GoogleAuthProvider();
-            // prompt: 'select_account' সরানো হয়েছে যাতে টাচ করা মাত্রই সরাসরি সাইন-ইন হয়
-
-            signInWithPopup(auth, provider)
-                .then((result) => {
-                    if (result && result.user) {
-                        completeUserLogin(result.user);
-                        window.showToast("Signed in with Google successfully!");
-                    }
-                })
-                .catch((error) => {
-                    console.warn("Popup failed, trying redirect:", error);
-                    signInWithRedirect(auth, provider).catch((err) => {
-                        btn.disabled = false;
-                        btnText.innerText = "Sign in with Google";
-                        window.showToast("Sign-in issue! Please use Quick Enter below.");
-                    });
-                });
-        };
-
-        // Quick Enter Fallback (যাতে WebView-তে কোনো কারণে গুগল আটকে গেলেও ইউজার সরাসরি ঢুকতে পারে)
-        window.openQuickEmailModal = () => {
-            document.getElementById('quick-email-modal').classList.remove('hide');
-        };
-
-        window.handleQuickEmailLogin = () => {
-            const nameInput = document.getElementById('quick-login-name').value.trim();
-            const emailInput = document.getElementById('quick-login-email').value.trim().toLowerCase();
-
-            if (!nameInput || !emailInput || !emailInput.includes('@')) {
-                window.showToast("Please enter a valid name and Gmail address!");
+            if (!emailInput || !emailInput.includes('@')) {
+                window.showToast("Please enter a valid Gmail address!");
                 return;
             }
 
+            const btn = document.getElementById('direct-login-btn');
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Entering...`;
+
             const safeUid = 'user_' + emailInput.replace(/[^a-z0-9]/g, '_');
-            document.getElementById('quick-email-modal').classList.add('hide');
 
             completeUserLogin({
                 uid: safeUid,
@@ -811,17 +746,13 @@
                 email: emailInput,
                 photoURL: ""
             });
+
             window.showToast("Welcome, " + nameInput + "!");
         };
 
         window.handleLogout = () => {
-            signOut(auth).then(() => {
-                localStorage.removeItem('tester_logged_user');
-                location.reload();
-            }).catch(() => {
-                localStorage.removeItem('tester_logged_user');
-                location.reload();
-            });
+            localStorage.removeItem('tester_logged_user');
+            location.reload();
         };
 
         function initUserData(uid, name, email, photoURL = "") {
@@ -959,10 +890,10 @@
                 const setts = snapshot.val();
                 if(setts) {
                     if(setts.groupEmail) {
+                        const groupSlug = setts.groupEmail.split('@')[0];
                         document.getElementById('group-email').innerText = setts.groupEmail;
-                        document.getElementById('auth-group-email').innerText = setts.groupEmail;
-                        document.getElementById('auth-group-link').href = `https://groups.google.com/g/${setts.groupEmail.split('@')[0]}`;
-                        document.getElementById('upload-join-group-btn').href = `https://groups.google.com/g/${setts.groupEmail.split('@')[0]}`;
+                        document.getElementById('banner-group-link').href = `https://groups.google.com/g/${groupSlug}`;
+                        document.getElementById('upload-join-group-btn').href = `https://groups.google.com/g/${groupSlug}`;
                     }
                     if(setts.paymentNumber) {
                         document.getElementById('display-payment-number').innerText = setts.paymentNumber;
