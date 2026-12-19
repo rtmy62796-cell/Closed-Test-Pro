@@ -27,7 +27,7 @@
         
         <!-- Google Sign-In & Group Join Screen -->
         <div id="auth-screen" class="fixed inset-0 bg-white z-50 flex flex-col justify-between p-6 overflow-y-auto">
-            <div class="my-auto space-y-6 text-center pt-8">
+            <div class="my-auto space-y-6 text-center pt-6">
                 <div class="w-20 h-20 bg-blue-600 rounded-3xl mx-auto flex items-center justify-center text-white text-3xl font-extrabold shadow-lg">
                     <i class="fa-solid fa-rocket"></i>
                 </div>
@@ -58,9 +58,30 @@
                 </div>
             </div>
 
-            <div class="pt-4 pb-2 bg-white">
+            <div class="pt-4 pb-2 bg-white space-y-2.5">
                 <button id="google-signin-btn" onclick="handleGoogleSignIn()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold py-3.5 rounded-2xl shadow-md text-sm flex items-center justify-center gap-2 transition cursor-pointer">
                     <i class="fa-brands fa-google text-base"></i> <span id="signin-btn-text">Sign in with Google</span>
+                </button>
+                <button type="button" onclick="openQuickEmailModal()" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-2xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
+                    <i class="fa-solid fa-envelope text-gray-500"></i> Having trouble? Quick Enter with Gmail
+                </button>
+            </div>
+        </div>
+
+        <!-- Quick Email Fallback Modal (যাতে কেউ কখনো আটকে না থাকে) -->
+        <div id="quick-email-modal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-xs z-50 flex items-center justify-center p-5 hide">
+            <div class="bg-white w-full max-w-sm rounded-3xl p-6 text-left space-y-4 shadow-2xl border border-gray-100">
+                <div class="flex justify-between items-center">
+                    <h3 class="font-extrabold text-gray-900 text-base">Quick Enter</h3>
+                    <button type="button" onclick="document.getElementById('quick-email-modal').classList.add('hide')" class="text-gray-400 hover:text-gray-600 font-bold cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <p class="text-[11px] text-gray-500">Enter your name and Gmail address to jump right in immediately:</p>
+                <div class="space-y-2.5">
+                    <input type="text" id="quick-login-name" placeholder="Your Name" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs text-gray-800 focus:outline-none">
+                    <input type="email" id="quick-login-email" placeholder="example@gmail.com" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs text-gray-800 focus:outline-none">
+                </div>
+                <button type="button" onclick="handleQuickEmailLogin()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold py-3 rounded-2xl text-xs shadow-md cursor-pointer transition">
+                    Enter App Now ✔
                 </button>
             </div>
         </div>
@@ -151,7 +172,7 @@
                     <p class="text-[10px] text-gray-500">Attach screenshot from a different app page/section to unlock.</p>
                 </div>
                 
-                <!-- বড় Open App বাটন (আগের স্বাভাবিক window.open লজিক) -->
+                <!-- বড় Open App বাটন -->
                 <button type="button" id="btn-modal-install-open" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm py-3.5 rounded-2xl flex items-center justify-center gap-2 transition cursor-pointer shadow-md">
                     <i class="fa-solid fa-arrow-up-right-from-square text-base"></i> Open App / Install from Play Store
                 </button>
@@ -188,7 +209,7 @@
             </div>
         </div>
 
-        <!-- Image Viewer Modal (With Verify / Mark Checked Button) -->
+        <!-- Image Viewer Modal -->
         <div id="image-viewer-modal" class="fixed inset-0 bg-black/95 z-50 flex flex-col items-center justify-center p-4 hide">
             <button onclick="document.getElementById('image-viewer-modal').classList.add('hide')" class="absolute top-5 right-5 text-white text-2xl font-bold bg-white/20 px-3 py-1 rounded-full cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
             <img id="modal-full-image" class="max-w-full max-h-[70vh] object-contain rounded-2xl shadow-2xl border-2 border-white/20">
@@ -560,7 +581,7 @@
     <!-- Firebase Logic & App Scripts -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getAuth, signInWithRedirect, getRedirectResult, onAuthStateChanged, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getAuth, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, GoogleAuthProvider, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
         import { getDatabase, ref, set, push, onValue, update, remove, get } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
         const firebaseConfig = {
@@ -636,7 +657,6 @@
             return "";
         }
 
-        // আগের মতো সহজ ও ফাস্ট লিংক ওপেনিং লজিক
         function openPlayStoreForInstall(appItem) {
             const targetLink = appItem.link ? appItem.link.trim() : 'https://play.google.com';
             const packageName = extractPackageName(targetLink);
@@ -714,6 +734,7 @@
             checkFirstLaunchNotice();
         }
 
+        // Redirect ফলব্যাক রিজাল্ট চেক
         getRedirectResult(auth)
             .then((result) => {
                 if (result && result.user) {
@@ -723,21 +744,24 @@
             })
             .catch((error) => {
                 console.error("Redirect Sign-In Error:", error);
+                const btn = document.getElementById('google-signin-btn');
                 const btnText = document.getElementById('signin-btn-text');
+                if (btn) btn.disabled = false;
                 if (btnText) btnText.innerText = "Sign in with Google";
-                window.showToast("Sign-in failed: " + error.message);
             });
 
+        // অটো-লগইন চেক
         onAuthStateChanged(auth, (user) => {
             if (user) {
                 completeUserLogin(user);
-            } else if (currentUser && currentUser.id && !currentUser.id.startsWith('user_dev')) {
+            } else if (currentUser && currentUser.id) {
                 authScreenEl.classList.add('hide');
                 initUserData(currentUser.id, currentUser.name, currentUser.email, currentUser.photoURL || "");
                 checkFirstLaunchNotice();
             }
         });
 
+        // ১-ক্লিক Google Sign-In (Popup প্রথমে, ব্যর্থ হলে Redirect)
         window.handleGoogleSignIn = () => {
             const btn = document.getElementById('google-signin-btn');
             const btnText = document.getElementById('signin-btn-text');
@@ -745,15 +769,49 @@
             btnText.innerText = "Connecting to Google...";
 
             const provider = new GoogleAuthProvider();
-            provider.setCustomParameters({
-                prompt: 'select_account'
-            });
+            // prompt: 'select_account' সরানো হয়েছে যাতে টাচ করা মাত্রই সরাসরি সাইন-ইন হয়
 
-            signInWithRedirect(auth, provider).catch((error) => {
-                btn.disabled = false;
-                btnText.innerText = "Sign in with Google";
-                window.showToast("Error: " + error.message);
+            signInWithPopup(auth, provider)
+                .then((result) => {
+                    if (result && result.user) {
+                        completeUserLogin(result.user);
+                        window.showToast("Signed in with Google successfully!");
+                    }
+                })
+                .catch((error) => {
+                    console.warn("Popup failed, trying redirect:", error);
+                    signInWithRedirect(auth, provider).catch((err) => {
+                        btn.disabled = false;
+                        btnText.innerText = "Sign in with Google";
+                        window.showToast("Sign-in issue! Please use Quick Enter below.");
+                    });
+                });
+        };
+
+        // Quick Enter Fallback (যাতে WebView-তে কোনো কারণে গুগল আটকে গেলেও ইউজার সরাসরি ঢুকতে পারে)
+        window.openQuickEmailModal = () => {
+            document.getElementById('quick-email-modal').classList.remove('hide');
+        };
+
+        window.handleQuickEmailLogin = () => {
+            const nameInput = document.getElementById('quick-login-name').value.trim();
+            const emailInput = document.getElementById('quick-login-email').value.trim().toLowerCase();
+
+            if (!nameInput || !emailInput || !emailInput.includes('@')) {
+                window.showToast("Please enter a valid name and Gmail address!");
+                return;
+            }
+
+            const safeUid = 'user_' + emailInput.replace(/[^a-z0-9]/g, '_');
+            document.getElementById('quick-email-modal').classList.add('hide');
+
+            completeUserLogin({
+                uid: safeUid,
+                displayName: nameInput,
+                email: emailInput,
+                photoURL: ""
             });
+            window.showToast("Welcome, " + nameInput + "!");
         };
 
         window.handleLogout = () => {
@@ -1169,7 +1227,6 @@
             };
         }
 
-        // দুপুর ১২টার টাইম-লক সরিয়ে দেওয়া হয়েছে — এখন যেকোনো সময় স্ক্রিনশট দেওয়া যাবে
         window.openDailyScreenshotModal = (appId, appName) => {
             const targetApp = allApps.find(a => a.id === appId);
             selectedAppForScreenshot = { id: appId, name: appName, link: targetApp ? targetApp.link : '' };
@@ -1462,7 +1519,6 @@
                         <i class="fa-solid fa-clock"></i> ${countdownText}
                     </div>
 
-                    <!-- Joined Testers List Section -->
                     <div class="bg-blue-50/50 p-3 rounded-2xl border border-blue-100 space-y-1.5">
                         <div class="flex justify-between items-center text-xs font-extrabold text-blue-900">
                             <span>Joined Testers List</span>
@@ -1473,7 +1529,6 @@
                         </div>
                     </div>
 
-                    <!-- Daily Proof Files Section -->
                     <div class="bg-gray-50 p-3 rounded-2xl border border-gray-100 space-y-2">
                         <div class="flex justify-between items-center text-xs font-bold text-gray-700">
                             <span>Tester Proof Files (Screenshots)</span>
