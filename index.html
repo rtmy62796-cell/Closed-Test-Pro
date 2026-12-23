@@ -179,14 +179,17 @@
             </div>
         </div>
 
-        <!-- Image Viewer Modal -->
+        <!-- Image Viewer Modal (Verify & Delete / Report Fake & Delete) -->
         <div id="image-viewer-modal" class="fixed inset-0 bg-black/95 z-50 flex flex-col items-center justify-center p-4 hide">
             <button onclick="document.getElementById('image-viewer-modal').classList.add('hide')" class="absolute top-5 right-5 text-white text-2xl font-bold bg-white/20 px-3 py-1 rounded-full cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
             <img id="modal-full-image" class="max-w-full max-h-[70vh] object-contain rounded-2xl shadow-2xl border-2 border-white/20">
             <p id="modal-image-caption" class="text-white text-xs mt-3 font-mono text-center"></p>
-            <div class="mt-4 flex gap-3 w-full max-w-xs">
-                <button id="btn-mark-verified" onclick="markProofAsVerified()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 rounded-2xl text-xs shadow-lg transition cursor-pointer flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-circle-check"></i> Mark as Verified ✔
+            <div class="mt-4 flex gap-2 w-full max-w-xs">
+                <button id="btn-mark-verified" onclick="markProofAsVerified()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold py-3 rounded-2xl text-xs shadow-lg transition cursor-pointer flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-circle-check"></i> Verify ✔
+                </button>
+                <button id="btn-report-fake-proof" onclick="reportAndDeleteFakeProof()" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-extrabold py-3 rounded-2xl text-xs shadow-lg transition cursor-pointer flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-flag"></i> Report Fake
                 </button>
             </div>
         </div>
@@ -438,7 +441,7 @@
                         </h3>
                         <span id="global-proofs-count" class="bg-white text-orange-600 text-xs font-extrabold px-2.5 py-0.5 rounded-full">0 Pending</span>
                     </div>
-                    <p class="text-[11px] text-white/90">All incoming daily screenshots from testers across all your apps appear here. Once verified, they clear out.</p>
+                    <p class="text-[11px] text-white/90">All incoming daily screenshots from testers across all your apps appear here. Once verified or reported, they clear out immediately.</p>
                     <div id="global-inbox-list" class="space-y-2 max-h-56 overflow-y-auto no-scrollbar pt-1">
                         <p class="text-xs text-white/80 italic text-center py-2">No pending proofs right now.</p>
                     </div>
@@ -592,14 +595,18 @@
         let isDailyTestingCompleted = true;
         let currentUploadCost = 60;
         let currentPriceBDT = 60;
+        let cachedPrice12 = 60;
+        let cachedPrice15 = 75;
         let isPaidUploadMode = false;
         let selectedAppForReport = null;
         let selectedAppForScreenshot = null;
         let localScreenshotBase64 = "";
         let activeClaimingLock = {};
         let isUserInitialized = false;
+        let hasSyncedUserLoginOnce = false;
         let hasShownDailyLockAlertThisSession = false;
         let activeViewingProof = null;
+        let proofLookupMap = {};
 
         const coinBalanceEl = document.getElementById('coin-balance');
         const profileCoinsEl = document.getElementById('profile-coins');
@@ -612,6 +619,37 @@
 
         if ("Notification" in window && Notification.permission !== "granted") {
             Notification.requestPermission();
+        }
+
+        function compressImageFile(file, maxWidth, quality, callback) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+                    if (width > maxWidth) {
+                        height = Math.round((height * maxWidth) / width);
+                        width = maxWidth;
+                    }
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    const compressedBase64 = canvas.toDataURL('image/jpeg', quality);
+                    callback(compressedBase64);
+                };
+                img.onerror = function() {
+                    callback(e.target.result);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function escapeAttr(str) {
+            return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         }
 
         function showBrowserNotification(title, bodyText) {
@@ -713,14 +751,12 @@
             checkFirstLaunchNotice();
         }
 
-        // আগে থেকে লগ-ইন করা থাকলে সরাসরি ভেতরে ঢুকে যাবে
         if (currentUser && currentUser.id) {
             authScreenEl.classList.add('hide');
             initUserData(currentUser.id, currentUser.name, currentUser.email, currentUser.photoURL || "");
             checkFirstLaunchNotice();
         }
 
-        // দ্রুত নাম ও জিমেইল দিয়ে লগ-ইন (কোনো সাদা স্ক্রিন বা এরর নেই)
         window.handleDirectLogin = () => {
             const nameInput = document.getElementById('direct-login-name').value.trim();
             const emailInput = document.getElementById('direct-login-email').value.trim().toLowerCase();
@@ -786,48 +822,52 @@
                     testedAppsCount = data.testedCount || 0;
                     claimedApps = data.claimedApps || {};
 
-                    const now = Date.now();
-                    const sixteenDaysMs = 16 * 24 * 60 * 60 * 1000;
-                    let hasExpired = false;
+                    if (!hasSyncedUserLoginOnce) {
+                        hasSyncedUserLoginOnce = true;
+                        const now = Date.now();
+                        const sixteenDaysMs = 16 * 24 * 60 * 60 * 1000;
+                        let hasExpired = false;
 
-                    Object.keys(claimedApps).forEach(appId => {
-                        const appData = claimedApps[appId];
-                        const milestoneTime = appData.milestoneReachedAt || 0;
-                        if (milestoneTime > 0 && (now - milestoneTime) >= sixteenDaysMs) {
-                            delete claimedApps[appId];
-                            hasExpired = true;
+                        Object.keys(claimedApps).forEach(appId => {
+                            const appData = claimedApps[appId];
+                            const milestoneTime = appData.milestoneReachedAt || 0;
+                            if (milestoneTime > 0 && (now - milestoneTime) >= sixteenDaysMs) {
+                                delete claimedApps[appId];
+                                hasExpired = true;
+                            }
+                        });
+
+                        let userDevices = data.devices || {};
+                        userDevices[deviceId] = {
+                            deviceId: deviceId,
+                            lastActive: now
+                        };
+
+                        let updatesToSave = {
+                            name: name,
+                            email: email,
+                            photoURL: photoURL,
+                            deviceId: deviceId,
+                            devices: userDevices,
+                            lastLogin: now
+                        };
+
+                        if (hasExpired) {
+                            updatesToSave.claimedApps = claimedApps;
                         }
-                    });
 
-                    let userDevices = data.devices || {};
-                    userDevices[deviceId] = {
-                        deviceId: deviceId,
-                        lastActive: now
-                    };
+                        if (!hasClaimedDeviceBonus && !data.bonusClaimed) {
+                            userCoins += 30;
+                            localStorage.setItem(deviceBonusKey, "true");
+                            updatesToSave.coins = userCoins;
+                            updatesToSave.bonusClaimed = true;
+                            window.showToast("Welcome! 30 Free Coins added!");
+                        }
 
-                    let updatesToSave = {
-                        name: name,
-                        email: email,
-                        photoURL: photoURL,
-                        deviceId: deviceId,
-                        devices: userDevices,
-                        lastLogin: now
-                    };
-
-                    if (hasExpired) {
-                        updatesToSave.claimedApps = claimedApps;
+                        update(userRef, updatesToSave);
                     }
-
-                    if (!hasClaimedDeviceBonus && !data.bonusClaimed) {
-                        userCoins += 30;
-                        localStorage.setItem(deviceBonusKey, "true");
-                        updatesToSave.coins = userCoins;
-                        updatesToSave.bonusClaimed = true;
-                        window.showToast("Welcome! 30 Free Coins added!");
-                    }
-
-                    update(userRef, updatesToSave);
                 } else {
+                    hasSyncedUserLoginOnce = true;
                     let initialCoins = hasClaimedDeviceBonus ? 0 : 30;
                     localStorage.setItem(deviceBonusKey, "true");
                     const now = Date.now();
@@ -860,6 +900,8 @@
                     renderDailyTestingApps(allApps);
                     renderProfileActiveApps(allApps);
                 }
+            }, (error) => {
+                window.showToast("⚠️ Connection error! Please check internet.");
             });
 
             const helplineRef = ref(db, `helpline/${uid}`);
@@ -877,13 +919,15 @@
                     bubble.className = `flex flex-col ${isUser ? 'items-end' : 'items-start'}`;
                     bubble.innerHTML = `
                         <div onclick="copyRawText(this.innerText, 'Message copied!')" title="Tap to copy" class="max-w-[80%] p-2.5 rounded-2xl text-[11px] font-medium select-all cursor-pointer ${isUser ? 'bg-blue-600 text-white rounded-br-xs' : 'bg-white text-gray-800 border border-gray-200 rounded-bl-xs shadow-xs'}">
-                            ${msg.text}
+                            ${escapeAttr(msg.text)}
                         </div>
                         <span class="text-[9px] text-gray-400 mt-0.5 px-1">${new Date(msg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
                     `;
                     chatBox.appendChild(bubble);
                 });
                 chatBox.scrollTop = chatBox.scrollHeight;
+            }, () => {
+                document.getElementById('helpline-chat-box').innerHTML = '<div class="text-center text-red-400 text-[10px]">Failed to load messages.</div>';
             });
 
             onValue(ref(db, 'settings'), (snapshot) => {
@@ -902,9 +946,11 @@
                         document.getElementById('display-payment-method').innerText = setts.paymentMethod;
                     }
                     if(setts.price12 && setts.price15) {
-                        document.getElementById('cost-label-12').innerText = `Cost: 60 Coins (৳${setts.price12})`;
-                        document.getElementById('cost-label-15').innerText = `Cost: 75 Coins (৳${setts.price15})`;
-                        currentPriceBDT = currentUploadCost === 60 ? setts.price12 : setts.price15;
+                        cachedPrice12 = setts.price12;
+                        cachedPrice15 = setts.price15;
+                        document.getElementById('cost-label-12').innerText = `Cost: 60 Coins (৳${cachedPrice12})`;
+                        document.getElementById('cost-label-15').innerText = `Cost: 75 Coins (৳${cachedPrice15})`;
+                        currentPriceBDT = currentUploadCost === 60 ? cachedPrice12 : cachedPrice15;
                         document.getElementById('payment-amount-display').innerText = `৳${currentPriceBDT}`;
                     }
                 }
@@ -970,30 +1016,20 @@
         window.previewAppIcon = (event) => {
             const file = event.target.files[0];
             if (file) {
-                const reader = new FileReader();
-                reader.onload = function(e) {
-                    base64Icon = e.target.result;
+                compressImageFile(file, 200, 0.7, (compressed) => {
+                    base64Icon = compressed;
                     document.getElementById('icon-preview').src = base64Icon;
                     document.getElementById('icon-preview-container').classList.remove('hidden');
                     document.getElementById('icon-btn-text').innerText = "Icon Selected ✔";
-                };
-                reader.readAsDataURL(file);
+                });
             }
         };
 
         window.updateUploadCost = (cost) => {
             currentUploadCost = cost;
             document.getElementById('btn-cost').innerText = cost;
-            const dbRef = ref(db, 'settings');
-            onValue(dbRef, (snapshot) => {
-                const setts = snapshot.val();
-                if(setts) {
-                    currentPriceBDT = cost === 60 ? (setts.price12 || 60) : (setts.price15 || 75);
-                } else {
-                    currentPriceBDT = cost === 60 ? 60 : 75;
-                }
-                document.getElementById('payment-amount-display').innerText = `৳${currentPriceBDT}`;
-            }, { onlyOnce: true });
+            currentPriceBDT = cost === 60 ? cachedPrice12 : cachedPrice15;
+            document.getElementById('payment-amount-display').innerText = `৳${currentPriceBDT}`;
         };
 
         window.switchUploadMode = (mode) => {
@@ -1025,12 +1061,13 @@
 
         const appsRef = ref(db, 'apps');
         onValue(appsRef, (snapshot) => {
-            homeAppListEl.innerHTML = '';
-            dailyTestingListEl.innerHTML = '';
             const data = snapshot.val();
 
             if (!data) {
+                allApps = [];
+                renderApps([]);
                 renderDailyTestingApps([]);
+                renderProfileActiveApps([]);
                 renderMyAppsAnalytics([]);
                 return;
             }
@@ -1042,11 +1079,13 @@
             Object.keys(data).forEach(key => {
                 const appObj = { id: key, ...data[key] };
                 
+                // ১২ জন টেস্টার হওয়ার পর ১৬ দিন শেষে অ্যাপ ও তার সব স্ক্রিনশট/রিপোর্ট অটো-ডিলিট হবে
                 if(appObj.milestoneReachedAt && (now - appObj.milestoneReachedAt > sixteenDaysMs)) {
                     remove(ref(db, `apps/${key}`));
                     return;
                 }
 
+                // ৩ দিনের বেশি ইনঅ্যাক্টিভ থাকলে টেস্টার রিমুভ হবে (এবং তার claimedApps থেকেও রিমুভ হবে)
                 if (appObj.testersList) {
                     let testersUpdated = false;
                     Object.entries(appObj.testersList).forEach(([tKey, tester]) => {
@@ -1054,6 +1093,7 @@
                         const daysInactive = (now - lastActive) / (1000 * 60 * 60 * 24);
                         if (daysInactive > 3) {
                             remove(ref(db, `apps/${key}/testersList/${tKey}`));
+                            remove(ref(db, `users/${tKey}/claimedApps/${key}`));
                             testersUpdated = true;
                         }
                     });
@@ -1076,6 +1116,8 @@
             renderDailyTestingApps(allApps);
             renderProfileActiveApps(allApps);
             renderMyAppsAnalytics(Object.keys(data).map(k => ({ id: k, ...data[k] })));
+        }, () => {
+            document.getElementById('my-apps-analytics-list').innerHTML = '<p class="text-xs text-red-400 text-center py-6">Failed to load apps. Check your internet.</p>';
         });
 
         window.closeInstallVerifyModal = () => {
@@ -1189,9 +1231,9 @@
             const file = event.target.files[0];
             if (file) {
                 document.getElementById('screenshot-file-name').innerText = file.name;
-                const reader = new FileReader();
-                reader.onload = function(e) {
-                    localScreenshotBase64 = e.target.result;
+                document.getElementById('screenshot-btn-text').innerText = "Compressing...";
+                compressImageFile(file, 540, 0.6, (compressed) => {
+                    localScreenshotBase64 = compressed;
                     document.getElementById('screenshot-preview').src = localScreenshotBase64;
                     document.getElementById('screenshot-preview-container').classList.remove('hidden');
                     document.getElementById('screenshot-btn-text').innerText = "Change Screenshot";
@@ -1199,8 +1241,7 @@
                     const submitBtn = document.getElementById('btn-submit-screenshot');
                     submitBtn.disabled = false;
                     submitBtn.className = "w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold py-2.5 rounded-2xl text-xs shadow-md transition cursor-pointer";
-                };
-                reader.readAsDataURL(file);
+                });
             }
         };
 
@@ -1236,23 +1277,67 @@
             });
         };
 
-        window.viewProofImage = (imgUrl, caption, appId, proofKey) => {
-            activeViewingProof = { appId, proofKey };
-            document.getElementById('modal-full-image').src = imgUrl;
-            document.getElementById('modal-image-caption').innerText = caption;
+        window.openProofFromLookup = (lookupId) => {
+            const p = proofLookupMap[lookupId];
+            if (!p) return;
+            activeViewingProof = {
+                appId: p.appId,
+                proofKey: p.proofKey,
+                testerUserId: p.testerUserId,
+                testerName: p.testerName,
+                appName: p.appName
+            };
+            document.getElementById('modal-full-image').src = p.screenshotUrl;
+            document.getElementById('modal-image-caption').innerText = p.caption;
             document.getElementById('image-viewer-modal').classList.remove('hide');
         };
 
+        // ভেরিফাই (ওকে) করার সাথে সাথেই স্ক্রিনশটটি Firebase থেকে একবারে ডিলিট হয়ে যাবে
         window.markProofAsVerified = () => {
             if (!activeViewingProof) return;
             const { appId, proofKey } = activeViewingProof;
 
-            update(ref(db, `apps/${appId}/proofs/${proofKey}`), {
-                status: 'Verified'
-            }).then(() => {
-                window.showToast("✔ Proof marked as Verified & cleared!");
+            remove(ref(db, `apps/${appId}/proofs/${proofKey}`)).then(() => {
+                window.showToast("✔ Proof verified & deleted from database!");
                 document.getElementById('image-viewer-modal').classList.add('hide');
                 activeViewingProof = null;
+            }).catch(() => {
+                window.showToast("❌ Failed to delete proof!");
+            });
+        };
+
+        // ভুল/ফেক স্ক্রিনশট রিপোর্ট করার সাথে সাথেই রিপোর্ট সেভ হবে, টেস্টারের আজকের প্রুফ রিসেট হবে এবং স্ক্রিনশটটি ডিলিট হয়ে যাবে
+        window.reportAndDeleteFakeProof = () => {
+            if (!activeViewingProof) return;
+            const { appId, proofKey, testerUserId, testerName, appName } = activeViewingProof;
+
+            const reportData = {
+                appId: appId,
+                appName: appName || 'Unknown App',
+                userId: testerUserId || 'Unknown',
+                userName: testerName || 'Tester',
+                reportedBy: userId,
+                issue: 'Fake or wrong screenshot submitted for daily proof',
+                status: 'Pending',
+                createdAt: Date.now()
+            };
+
+            push(ref(db, 'reports'), reportData);
+            push(ref(db, `apps/${appId}/reports`), reportData);
+
+            if (testerUserId) {
+                update(ref(db, `users/${testerUserId}/claimedApps/${appId}`), {
+                    lastProofDate: "",
+                    lastProofStatus: "Rejected"
+                });
+            }
+
+            remove(ref(db, `apps/${appId}/proofs/${proofKey}`)).then(() => {
+                window.showToast("🚨 Reported & fake screenshot deleted!");
+                document.getElementById('image-viewer-modal').classList.add('hide');
+                activeViewingProof = null;
+            }).catch(() => {
+                window.showToast("❌ Failed to delete proof!");
             });
         };
 
@@ -1284,35 +1369,41 @@
                     actionBtnHTML = `<div class="flex flex-col items-end"><button id="btn-home-test-${appItem.id}" class="bg-blue-50 text-blue-600 hover:bg-blue-100 font-extrabold px-5 py-1.5 rounded-full text-xs transition cursor-pointer">Install & Test</button><span class="text-[10px] text-amber-500 font-bold mt-1">+${rewardCoins} 🪙</span></div>`;
                 }
 
-                const categoryName = appItem.category || 'App';
+                const categoryName = escapeAttr(appItem.category || 'App');
 
                 card.innerHTML = `
                     <div class="flex gap-3 items-center">
                         ${iconHTML}
                         <div class="space-y-1">
-                            <h3 class="font-extrabold text-gray-900 text-sm leading-snug">${appItem.name}</h3>
+                            <h3 class="font-extrabold text-gray-900 text-sm leading-snug">${escapeAttr(appItem.name)}</h3>
                             <div class="flex items-center gap-1.5">
                                 <span class="bg-gray-100 text-gray-700 text-[11px] font-bold px-2.5 py-0.5 rounded-md">${categoryName}</span>
                                 <span class="bg-gray-100 text-gray-700 text-[11px] font-bold px-2.5 py-0.5 rounded-md flex items-center gap-1">
                                     <i class="fa-solid fa-user-group text-[9px] text-gray-500"></i> ${currentJoinedCount} Testers
                                 </span>
                             </div>
-                            <p class="text-[11px] text-gray-400 truncate max-w-[150px]">${appItem.description || 'test my app'}</p>
+                            <p class="text-[11px] text-gray-400 truncate max-w-[150px]">${escapeAttr(appItem.description || 'test my app')}</p>
                         </div>
                     </div>
                     <div class="flex flex-col items-end gap-2">
                         ${actionBtnHTML}
                         <div class="flex items-center gap-2 mt-1">
-                            <button onclick="copyRawText('${(appItem.link || '').replace(/'/g, "\\'")}', 'Testing link copied!')" class="text-[10px] font-bold text-gray-400 hover:text-blue-600 flex items-center gap-1 cursor-pointer">
+                            <button class="btn-copy-link text-[10px] font-bold text-gray-400 hover:text-blue-600 flex items-center gap-1 cursor-pointer">
                                 <i class="fa-regular fa-copy"></i> Link
                             </button>
-                            <button onclick="openReportModal('${appItem.id}', '${appItem.name}')" class="text-[10px] font-bold text-gray-400 hover:text-red-500 flex items-center gap-1 cursor-pointer">
+                            <button class="btn-report-app text-[10px] font-bold text-gray-400 hover:text-red-500 flex items-center gap-1 cursor-pointer">
                                 <i class="fa-solid fa-flag"></i> Report
                             </button>
                         </div>
                     </div>
                 `;
                 homeAppListEl.appendChild(card);
+
+                const copyBtn = card.querySelector('.btn-copy-link');
+                if (copyBtn) copyBtn.addEventListener('click', () => copyRawText(appItem.link || '', 'Testing link copied!'));
+
+                const reportBtn = card.querySelector('.btn-report-app');
+                if (reportBtn) reportBtn.addEventListener('click', () => window.openReportModal(appItem.id, appItem.name || 'App'));
                 
                 if(!isAlreadyClaimed) {
                     const testBtn = card.querySelector(`#btn-home-test-${appItem.id}`);
@@ -1341,6 +1432,7 @@
             
             container.innerHTML = '';
             globalInboxList.innerHTML = '';
+            proofLookupMap = {};
 
             const myApps = allDbApps.filter(app => app.uploadedBy === userId);
             badge.innerText = `${myApps.length} Apps`;
@@ -1379,8 +1471,8 @@
                     Object.values(appItem.testersList).forEach(tester => {
                         testersListHTML += `
                             <div class="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-gray-100 text-xs mb-1">
-                                <span class="font-bold text-gray-800"><i class="fa-solid fa-user text-blue-500 mr-1"></i> ${tester.name}</span>
-                                <span class="text-[10px] text-gray-400 font-mono">ID: ${tester.userId.substring(0,6)}...</span>
+                                <span class="font-bold text-gray-800"><i class="fa-solid fa-user text-blue-500 mr-1"></i> ${escapeAttr(tester.name)}</span>
+                                <span class="text-[10px] text-gray-400 font-mono">ID: ${(tester.userId || '').substring(0,6)}...</span>
                             </div>
                         `;
                     });
@@ -1392,6 +1484,16 @@
                 if (appItem.proofs) {
                     Object.entries(appItem.proofs).forEach(([proofKey, proof]) => {
                         const isVerified = proof.status === 'Verified';
+                        const lookupId = `${appItem.id}_${proofKey}`;
+                        proofLookupMap[lookupId] = {
+                            appId: appItem.id,
+                            proofKey: proofKey,
+                            testerUserId: proof.userId || '',
+                            testerName: proof.userName || 'Tester',
+                            appName: appItem.name || 'App',
+                            screenshotUrl: proof.screenshotUrl || '',
+                            caption: `Proof by ${proof.userName || 'Tester'} - ${appItem.name || 'App'}`
+                        };
                         
                         if (!isVerified) {
                             totalPendingGlobalProofs++;
@@ -1399,10 +1501,10 @@
                             globalRow.className = "flex items-center justify-between bg-white/10 backdrop-blur-xs p-2.5 rounded-xl border border-white/20 text-xs";
                             globalRow.innerHTML = `
                                 <div>
-                                    <span class="font-extrabold text-white">${appItem.name}</span>
-                                    <p class="text-[10px] text-white/80 font-mono">By: ${proof.userName} • ${proof.dateSubmitted}</p>
+                                    <span class="font-extrabold text-white">${escapeAttr(appItem.name)}</span>
+                                    <p class="text-[10px] text-white/80 font-mono">By: ${escapeAttr(proof.userName)} • ${escapeAttr(proof.dateSubmitted)}</p>
                                 </div>
-                                <button onclick="viewProofImage('${proof.screenshotUrl}', 'Proof by ${proof.userName} - ${appItem.name}', '${appItem.id}', '${proofKey}')" class="bg-white text-orange-600 hover:bg-orange-50 font-extrabold px-3 py-1.5 rounded-xl text-[11px] cursor-pointer shadow-xs flex items-center gap-1">
+                                <button onclick="openProofFromLookup('${lookupId}')" class="bg-white text-orange-600 hover:bg-orange-50 font-extrabold px-3 py-1.5 rounded-xl text-[11px] cursor-pointer shadow-xs flex items-center gap-1">
                                     <i class="fa-solid fa-eye"></i> View
                                 </button>
                             `;
@@ -1411,15 +1513,15 @@
 
                         const statusBadge = isVerified 
                             ? `<span class="bg-emerald-100 text-emerald-800 font-extrabold text-[10px] px-2.5 py-1 rounded-full"><i class="fa-solid fa-circle-check"></i> Verified ✔</span>` 
-                            : `<button onclick="viewProofImage('${proof.screenshotUrl}', 'Proof by ${proof.userName} - ${appItem.name}', '${appItem.id}', '${proofKey}')" class="bg-blue-50 text-blue-600 hover:bg-blue-100 font-bold px-3 py-1.5 rounded-xl text-xs cursor-pointer shadow-xs flex items-center gap-1">
+                            : `<button onclick="openProofFromLookup('${lookupId}')" class="bg-blue-50 text-blue-600 hover:bg-blue-100 font-bold px-3 py-1.5 rounded-xl text-xs cursor-pointer shadow-xs flex items-center gap-1">
                                 <i class="fa-solid fa-image"></i> View Proof
                                </button>`;
 
                         proofsHTML += `
                             <div class="flex items-center justify-between bg-gray-50 p-2.5 rounded-2xl border border-gray-100 text-xs mb-1.5">
                                 <div>
-                                    <span class="font-bold text-gray-800">${proof.userName}</span>
-                                    <p class="text-[10px] text-gray-400 font-mono">ID: ${proof.userId.substring(0,8)}... • ${proof.dateSubmitted}</p>
+                                    <span class="font-bold text-gray-800">${escapeAttr(proof.userName)}</span>
+                                    <p class="text-[10px] text-gray-400 font-mono">ID: ${(proof.userId || '').substring(0,8)}... • ${escapeAttr(proof.dateSubmitted)}</p>
                                 </div>
                                 ${statusBadge}
                             </div>
@@ -1427,6 +1529,27 @@
                     });
                 } else {
                     proofsHTML = '<p class="text-[11px] text-gray-400 italic">No tester screenshot proofs submitted yet.</p>';
+                }
+
+                let reportsHTML = '';
+                let reportsCount = 0;
+                if (appItem.reports) {
+                    const reportEntries = Object.values(appItem.reports);
+                    reportsCount = reportEntries.length;
+                    reportEntries.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                    reportEntries.forEach(rep => {
+                        reportsHTML += `
+                            <div class="bg-white p-2.5 rounded-xl border border-red-100 text-xs space-y-1 mb-1.5">
+                                <div class="flex justify-between items-center">
+                                    <span class="font-extrabold text-red-700"><i class="fa-solid fa-triangle-exclamation mr-1"></i> ${escapeAttr(rep.userName || 'Tester')}</span>
+                                    <span class="text-[9px] text-gray-400">${rep.createdAt ? new Date(rep.createdAt).toLocaleDateString() : ''}</span>
+                                </div>
+                                <p class="text-[11px] text-gray-700 font-medium">${escapeAttr(rep.issue || 'Issue reported')}</p>
+                            </div>
+                        `;
+                    });
+                } else {
+                    reportsHTML = '<p class="text-[11px] text-gray-400 italic">No bug or fake proof reports yet.</p>';
                 }
 
                 const card = document.createElement('div');
@@ -1437,8 +1560,8 @@
                         <div class="flex items-center gap-3">
                             ${iconHTML}
                             <div>
-                                <h3 class="font-extrabold text-gray-900 text-sm">${appItem.name}</h3>
-                                <span class="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-block mt-0.5">${appItem.status || 'Active'}</span>
+                                <h3 class="font-extrabold text-gray-900 text-sm">${escapeAttr(appItem.name)}</h3>
+                                <span class="bg-emerald-100 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-block mt-0.5">${escapeAttr(appItem.status || 'Active')}</span>
                             </div>
                         </div>
                         <div class="text-right">
@@ -1469,6 +1592,16 @@
                             ${proofsHTML}
                         </div>
                     </div>
+
+                    <div class="bg-red-50/60 p-3 rounded-2xl border border-red-100 space-y-2">
+                        <div class="flex justify-between items-center text-xs font-extrabold text-red-900">
+                            <span>Bug & Fake Proof Reports</span>
+                            <span class="text-[10px] bg-red-200 text-red-900 px-2 py-0.5 rounded-full">${reportsCount} Reports</span>
+                        </div>
+                        <div class="max-h-40 overflow-y-auto no-scrollbar space-y-1">
+                            ${reportsHTML}
+                        </div>
+                    </div>
                 `;
                 container.appendChild(card);
             });
@@ -1495,7 +1628,7 @@
                 const row = document.createElement('div');
                 row.className = "flex items-center justify-between bg-white px-2.5 py-1.5 rounded-xl border border-red-100 font-bold text-gray-800";
                 row.innerHTML = `
-                    <span class="truncate">${idx + 1}. ${app.name}</span>
+                    <span class="truncate">${idx + 1}. ${escapeAttr(app.name)}</span>
                     <span class="text-[10px] text-red-600 shrink-0 ml-2">Pending Proof</span>
                 `;
                 miniList.appendChild(row);
@@ -1542,20 +1675,19 @@
                     ? `<img src="${appItem.icon}" class="w-12 h-12 rounded-xl object-cover shrink-0">` 
                     : `<div class="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center text-white text-base font-bold shrink-0">${initials}</div>`;
 
-                const safeLink = (appItem.link || '').replace(/'/g, "\\'");
                 const statusBadge = submittedToday
                     ? `<span class="text-emerald-600 font-extrabold text-[11px] flex items-center gap-1 bg-emerald-50 px-2.5 py-1 rounded-full shrink-0"><i class="fa-solid fa-circle-check"></i> Done</span>`
                     : `<span class="text-red-600 font-extrabold text-[11px] flex items-center gap-1 bg-red-50 px-2.5 py-1 rounded-full shrink-0"><i class="fa-solid fa-clock"></i> Pending</span>`;
 
                 const actionButtonsHTML = submittedToday 
-                    ? `<button onclick="openPlayStoreForInstall({link: '${safeLink}'})" class="w-full bg-blue-50 hover:bg-blue-100 text-blue-600 font-extrabold text-xs py-2.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1.5 border border-blue-100">
+                    ? `<button class="btn-open-daily-app w-full bg-blue-50 hover:bg-blue-100 text-blue-600 font-extrabold text-xs py-2.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1.5 border border-blue-100">
                         <i class="fa-solid fa-arrow-up-right-from-square"></i> Open App
                        </button>` 
                     : `<div class="grid grid-cols-2 gap-2">
-                        <button onclick="openPlayStoreForInstall({link: '${safeLink}'})" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs py-2.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1.5 shadow-xs">
+                        <button class="btn-open-daily-app w-full bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs py-2.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1.5 shadow-xs">
                             <i class="fa-solid fa-arrow-up-right-from-square"></i> Open App
                         </button>
-                        <button onclick="openDailyScreenshotModal('${appItem.id}', '${appItem.name.replace(/'/g, "\\'")}')" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs py-2.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1.5 shadow-xs">
+                        <button class="btn-submit-daily-proof w-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs py-2.5 rounded-xl cursor-pointer transition flex items-center justify-center gap-1.5 shadow-xs">
                             <i class="fa-solid fa-camera"></i> Submit Proof
                         </button>
                        </div>`;
@@ -1565,7 +1697,7 @@
                         <div class="flex items-center gap-3 min-w-0">
                             ${iconHTML}
                             <div class="min-w-0">
-                                <h4 class="font-extrabold text-xs text-gray-900 truncate">${appItem.name}</h4>
+                                <h4 class="font-extrabold text-xs text-gray-900 truncate">${escapeAttr(appItem.name)}</h4>
                                 <p class="text-[10px] text-gray-400 font-medium mt-0.5">Submit screenshot from different page</p>
                             </div>
                         </div>
@@ -1574,6 +1706,12 @@
                     ${actionButtonsHTML}
                 `;
                 dailyTestingListEl.appendChild(card);
+
+                const openBtn = card.querySelector('.btn-open-daily-app');
+                if (openBtn) openBtn.addEventListener('click', () => openPlayStoreForInstall(appItem));
+
+                const proofBtn = card.querySelector('.btn-submit-daily-proof');
+                if (proofBtn) proofBtn.addEventListener('click', () => window.openDailyScreenshotModal(appItem.id, appItem.name || 'App'));
             });
 
             dailyProgressEl.innerText = `${completedTodayCount} / ${myClaimedApps.length} Proofs submitted today`;
@@ -1629,7 +1767,7 @@
 
                     const item = document.createElement('div');
                     item.className = "flex justify-between items-center py-1 font-bold text-gray-700 border-b border-gray-100 pb-1";
-                    item.innerHTML = `<span>${app.name}</span><span class="text-[10px] bg-blue-50 text-blue-600 px-2 py-0.5 rounded-full">${daysText}</span>`;
+                    item.innerHTML = `<span>${escapeAttr(app.name)}</span><span class="text-[10px] bg-blue-50 text-blue-600 px-2 py-0.5 rounded-full">${daysText}</span>`;
                     listEl.appendChild(item);
                 }
             });
@@ -1647,7 +1785,7 @@
             const reportText = document.getElementById('report-text-input').value.trim();
             if (!reportText) return window.showToast("Please enter issue details!");
 
-            push(ref(db, 'reports'), {
+            const reportPayload = {
                 appId: selectedAppForReport.id,
                 appName: selectedAppForReport.name,
                 userId: userId,
@@ -1657,7 +1795,10 @@
                 issue: reportText,
                 status: 'Pending',
                 createdAt: Date.now()
-            }).then(() => {
+            };
+
+            push(ref(db, `apps/${selectedAppForReport.id}/reports`), reportPayload);
+            push(ref(db, 'reports'), reportPayload).then(() => {
                 window.showToast("Report submitted to Admin & App Owner!");
                 closeReportModal();
             });
@@ -1725,18 +1866,21 @@
         }
 
         function handlePaidUploadAction() {
+            const name = document.getElementById('input-app-name').value.trim();
+            const appLink = document.getElementById('input-app-link').value.trim();
             const senderNum = document.getElementById('pay-sender-number').value.trim();
             const trxId = document.getElementById('pay-trxid').value.trim();
 
-            if(!senderNum || !trxId) return window.showToast("Please enter your sender mobile number and TrxID!");
+            if (!name || !appLink) return window.showToast("Please enter app name and testing link!");
+            if (!senderNum || !trxId) return window.showToast("Please enter your sender mobile number / Device ID and TrxID!");
 
             push(ref(db, 'apps'), {
-                name: "bKash Payment Request",
-                link: "#",
-                category: "Payment",
-                devName: currentUser ? currentUser.name : "User",
-                description: "Payment verification request",
-                icon: '',
+                name: name,
+                link: appLink,
+                category: document.getElementById('input-category').value || 'General',
+                devName: document.getElementById('input-dev-name').value || (currentUser ? currentUser.name : "User"),
+                description: document.getElementById('input-desc').value || "Payment verification request",
+                icon: base64Icon || '',
                 testersCount: currentUploadCost === 60 ? 12 : 15,
                 currentTesters: 0,
                 milestoneReachedAt: 0,
@@ -1759,8 +1903,14 @@
         function clearUploadInputs() {
             document.getElementById('input-app-name').value = '';
             document.getElementById('input-app-link').value = '';
+            document.getElementById('input-category').value = '';
+            document.getElementById('input-dev-name').value = '';
+            document.getElementById('input-desc').value = '';
             document.getElementById('pay-sender-number').value = '';
             document.getElementById('pay-trxid').value = '';
+            base64Icon = "";
+            document.getElementById('icon-preview-container').classList.add('hidden');
+            document.getElementById('icon-btn-text').innerText = "Select Icon from Gallery";
         }
 
         document.getElementById('btn-submit-app').onclick = handleCoinUploadAction;
