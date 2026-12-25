@@ -621,6 +621,34 @@
             Notification.requestPermission();
         }
 
+        // 🔥 Firebase থেকে নিরাপদে Key নিয়ে সবার ফোনে OneSignal পুশ নোটিফিকেশন পাঠানোর ফাংশন (GitHub-এ কোনো Key থাকবে না!)
+        async function sendOneSignalPushToAll(appName, devName) {
+            try {
+                const settingsSnap = await get(ref(db, 'settings'));
+                const setts = settingsSnap.val();
+                if (!setts || !setts.onesignalAppId || !setts.onesignalRestKey) {
+                    console.log("OneSignal keys not configured in Firebase settings.");
+                    return;
+                }
+
+                await fetch("https://onesignal.com/api/v1/notifications", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json; charset=utf-8",
+                        "Authorization": `Basic ${setts.onesignalRestKey}`
+                    },
+                    body: JSON.stringify({
+                        app_id: setts.onesignalAppId,
+                        included_segments: ["All"],
+                        headings: { en: "🚀 New App Uploaded!" },
+                        contents: { en: `"${appName}" by ${devName} is ready for testing. Test & earn coins!` }
+                    })
+                });
+            } catch (err) {
+                console.error("OneSignal Push Error:", err);
+            }
+        }
+
         function compressImageFile(file, maxWidth, quality, callback) {
             const reader = new FileReader();
             reader.onload = function(e) {
@@ -1831,6 +1859,7 @@
 
             const newAppRef = push(ref(db, 'apps'));
             const uploadTime = Date.now();
+            const devNameVal = currentUser ? currentUser.name : "Developer";
 
             set(newAppRef, {
                 name,
@@ -1855,9 +1884,12 @@
                 set(ref(db, 'latest_app_notification'), {
                     id: "app_notice_" + uploadTime,
                     appName: name,
-                    devName: currentUser ? currentUser.name : "Developer",
+                    devName: devNameVal,
                     timestamp: uploadTime
                 });
+
+                // Firebase থেকে সরাসরি OneSignal-এ পুশ নোটিফিকেশন পাঠানো
+                sendOneSignalPushToAll(name, devNameVal);
 
                 window.showToast("App Uploaded Successfully & Notification Sent!");
                 clearUploadInputs();
