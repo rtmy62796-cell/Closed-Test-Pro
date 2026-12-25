@@ -581,52 +581,6 @@
         const app = initializeApp(firebaseConfig);
         const db = getDatabase(app);
 
-        // === OneSignal Push Notification Config ===
-        const ONESIGNAL_APP_ID = "22cac07c-aae9-4475-a2bb-21a40c59405b";
-        const ONESIGNAL_REST_API_KEY = "os_v2_app_elfma7fk5fchliv3egsaywkaloebaplu3vjep4fn5kaodiat32vozxtj5f75citk7uih5bj7m5dfovkgz5sv3urybd6xkbu63ndujgi";
-
-        function sendOneSignalToAll(title, message) {
-            fetch("https://api.onesignal.com/notifications", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": "Key " + ONESIGNAL_REST_API_KEY
-                },
-                body: JSON.stringify({
-                    app_id: ONESIGNAL_APP_ID,
-                    target_channel: "push",
-                    included_segments: ["All"],
-                    headings: { en: title },
-                    contents: { en: message }
-                })
-            })
-            .then(res => res.json())
-            .then(data => console.log("OneSignal Broadcast Sent:", data))
-            .catch(err => console.error("OneSignal Error:", err));
-        }
-
-        function sendOneSignalToUser(targetUserId, title, message) {
-            fetch("https://api.onesignal.com/notifications", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": "Key " + ONESIGNAL_REST_API_KEY
-                },
-                body: JSON.stringify({
-                    app_id: ONESIGNAL_APP_ID,
-                    target_channel: "push",
-                    include_aliases: {
-                        external_id: [targetUserId]
-                    },
-                    headings: { en: title },
-                    contents: { en: message }
-                })
-            })
-            .then(res => res.json())
-            .then(data => console.log("OneSignal User Push Sent:", data))
-            .catch(err => console.error("OneSignal Error:", err));
-        }
-
         let currentUser = JSON.parse(localStorage.getItem('tester_logged_user')) || null;
         let deviceId = localStorage.getItem('device_id_token') || `DEV-${Math.floor(100000 + Math.random() * 900000)}`;
         localStorage.setItem('device_id_token', deviceId);
@@ -1125,11 +1079,13 @@
             Object.keys(data).forEach(key => {
                 const appObj = { id: key, ...data[key] };
                 
+                // ১২ জন টেস্টার হওয়ার পর ১৬ দিন শেষে অ্যাপ ও তার সব স্ক্রিনশট/রিপোর্ট অটো-ডিলিট হবে
                 if(appObj.milestoneReachedAt && (now - appObj.milestoneReachedAt > sixteenDaysMs)) {
                     remove(ref(db, `apps/${key}`));
                     return;
                 }
 
+                // ৩ দিনের বেশি ইনঅ্যাক্টিভ থাকলে টেস্টার রিমুভ হবে (এবং তার claimedApps থেকেও রিমুভ হবে)
                 if (appObj.testersList) {
                     let testersUpdated = false;
                     Object.entries(appObj.testersList).forEach(([tKey, tester]) => {
@@ -1315,16 +1271,6 @@
                 status: 'Pending',
                 timestamp: now
             }).then(() => {
-                // === OneSignal Push to App Owner ===
-                const targetApp = allApps.find(a => a.id === selectedAppForScreenshot.id);
-                if (targetApp && targetApp.uploadedBy) {
-                    sendOneSignalToUser(
-                        targetApp.uploadedBy,
-                        "📸 New Proof Submitted!",
-                        `${currentUser ? currentUser.name : 'A tester'} submitted a screenshot for "${selectedAppForScreenshot.name}".`
-                    );
-                }
-
                 window.showToast("✅ Proof submitted successfully!");
                 closeScreenshotModal();
                 renderDailyTestingApps(allApps);
@@ -1346,6 +1292,7 @@
             document.getElementById('image-viewer-modal').classList.remove('hide');
         };
 
+        // ভেরিফাই (ওকে) করার সাথে সাথেই স্ক্রিনশটটি Firebase থেকে একবারে ডিলিট হয়ে যাবে
         window.markProofAsVerified = () => {
             if (!activeViewingProof) return;
             const { appId, proofKey } = activeViewingProof;
@@ -1359,6 +1306,7 @@
             });
         };
 
+        // ভুল/ফেক স্ক্রিনশট রিপোর্ট করার সাথে সাথেই রিপোর্ট সেভ হবে, টেস্টারের আজকের প্রুফ রিসেট হবে এবং স্ক্রিনশটটি ডিলিট হয়ে যাবে
         window.reportAndDeleteFakeProof = () => {
             if (!activeViewingProof) return;
             const { appId, proofKey, testerUserId, testerName, appName } = activeViewingProof;
@@ -1910,12 +1858,6 @@
                     devName: currentUser ? currentUser.name : "Developer",
                     timestamp: uploadTime
                 });
-
-                // === OneSignal Broadcast Push to All Users ===
-                sendOneSignalToAll(
-                    "🚀 New App Uploaded!",
-                    `A new app "${name}" has been uploaded by ${currentUser ? currentUser.name : "Developer"}. Test it now!`
-                );
 
                 window.showToast("App Uploaded Successfully & Notification Sent!");
                 clearUploadInputs();
